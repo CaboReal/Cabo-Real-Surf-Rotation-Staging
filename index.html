@@ -796,7 +796,7 @@ header .brand{margin-bottom:8px}
   <div class="team-caption"><strong>Whole team</strong> · switch between the current week and the monthly schedule. In MONTH, use the week dropdown to show one week at a time. Tap a name to highlight their row.</div>
   <div class="team-view-toggle" role="group" aria-label="Schedule view"><button type="button" class="team-view-btn active" data-team-view="week">WEEK</button><button type="button" class="team-view-btn" data-team-view="month">MONTH</button></div>
   <div id="teamMonthWeekFilter" class="team-month-week-filter hidden"><label for="teamMonthSelect">Month</label><select id="teamMonthSelect" aria-label="Select a month in the monthly schedule"></select><label for="teamWeekSelect">Show week</label><select id="teamWeekSelect" aria-label="Select a week in the monthly schedule"></select></div>
-  <div id="teamSummary" class="muted"></div><div id="teamTable" class="table-wrap"></div><div class="audit-panel"><h3>Schedule & Operations History</h3><div class="muted" style="font-size:.8rem;margin-bottom:8px">Completed past weeks are archived automatically and removed from the active roster tab to keep it compact. Whole Team and My Week still include archived history. Current and future weeks stay editable. Supervisor changes are recorded separately.</div><div id="operationsLog"><div class="audit-empty">Loading operations history…</div></div></div><div class="team-caption" id="teamHoursNote">AM 7:00 AM–3:00 PM · PM 9:00 AM–5:00 PM · Each shift is 8 hours, including a 1-hour paid lunch.</div>
+  <div id="teamSummary" class="muted"></div><div id="teamTable" class="table-wrap"></div><div class="team-caption" id="teamHoursNote">AM 7:00 AM–3:00 PM · PM 9:00 AM–5:00 PM · Each shift is 8 hours, including a 1-hour paid lunch.</div>
 </section>
 </main>
 <footer><span>Staff Rotation · Cabo Real Surf Club</span><span id="updatedLabel">Waiting for first data refresh</span></footer>
@@ -1465,7 +1465,7 @@ function renderOperationsLog(){
 function renderAll(){
  // Render the schedule first so an unrelated dashboard widget cannot hide it.
  try{renderSchedule()}catch(e){console.error("Hourly schedule render failed:",e);const host=$("hourlySchedule");if(host)host.innerHTML='<div class="empty-state">The roster loaded, but the hourly schedule could not be displayed: '+esc(e.message||String(e))+'</div>'}
- const tasks=[renderPills,renderDayButtons,renderHourButtons,renderDailyCrew,renderBoard,renderVisualCards,populateEmployees,renderWeek,renderTeam,renderOperationsLog];
+ const tasks=[renderPills,renderDayButtons,renderHourButtons,renderDailyCrew,renderBoard,renderVisualCards,populateEmployees,renderWeek,renderTeam];
  tasks.forEach(fn=>{try{fn()}catch(e){console.error("Dashboard section failed:",fn.name,e)}});
  applyNameHighlights();
 }
