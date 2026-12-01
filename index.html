@@ -806,6 +806,7 @@ const REFRESH_MS=30000,CABO_TZ="America/Mazatlan";
 const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const STAFF_NAMES=["Kody","Green","Ana","Bernardo","Diana","Felix","Fernando","Linden","Lucho","Makeni","Marley","Pollo","Pomo","Tlaca","Toni","Wikin"];
 let rootData=null,sheetMap={},employees=[...STAFF_NAMES],selectedEmployee="",allRows=[],echoData=null;
+let monthlyScheduleLoaded=false,monthlySchedulePromise=null;
 let boardSelectionLocked=false;
 let boardMode="LIVE",selectedDateISO="",weekStartISO="",fetchSequence=0;
 function caboDateISO(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:CABO_TZ,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`}
@@ -854,11 +855,7 @@ function renderScheduleWeek(){
  };
  const activeWeek=mondayISO(selectedDateISO||`${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,"0")}-${String(start.getDate()).padStart(2,"0")}`);
  if(picker){
-  const weekStarts=new Set(),monthly=monthlyScheduleData();
-  monthly.dates.forEach(item=>{
-   const iso=`${item.date.getFullYear()}-${String(item.date.getMonth()+1).padStart(2,"0")}-${String(item.date.getDate()).padStart(2,"0")}`;
-   weekStarts.add(mondayISO(iso));
-  });
+  const weekStarts=new Set(echoData?.availableWeeks||[]);
   const startISO=`${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,"0")}-${String(start.getDate()).padStart(2,"0")}`;
   weekStarts.add(mondayISO(startISO));weekStarts.add(activeWeek);
   picker.innerHTML="";
@@ -1197,6 +1194,13 @@ function renderTeam(){
  const host=$("teamTable");host.innerHTML="";
  if(teamViewMode==="month"){
   host.classList.add("month-view");
+  if(!monthlyScheduleLoaded){
+   host.classList.remove("month-view");
+   $("teamSummary").textContent="Loading monthly schedule…";
+   host.innerHTML='<div class="empty-state">Loading monthly schedule…</div>';
+   if(!monthlySchedulePromise)monthlySchedulePromise=loadMonthlySchedule().then(()=>{monthlyScheduleLoaded=true;monthlySchedulePromise=null;renderTeam();}).catch(error=>{monthlySchedulePromise=null;$("teamSummary").textContent="Monthly schedule could not be loaded.";host.innerHTML='<div class="empty-state">'+esc(error.message||String(error))+'</div>';});
+   return;
+  }
   const monthly=monthlyScheduleData(),allDates=monthly.dates;
   const filterWrap=$("teamMonthWeekFilter"),weekSelect=$("teamWeekSelect"),monthSelect=$("teamMonthSelect");
   if(filterWrap)filterWrap.classList.remove("hidden");
@@ -1207,8 +1211,13 @@ function renderTeam(){
   const weekLabel=(a,b)=>{const fmt=d=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric"}).format(d);return `${fmt(a)} – ${fmt(b)}`};
   const monthGroups=new Map();
   allDates.forEach(item=>{const key=monthKey(item.date);if(!monthGroups.has(key))monthGroups.set(key,[]);monthGroups.get(key).push(item)});
-  const monthOptions=[...monthGroups.entries()];
-  if(!selectedMonthKey||!monthGroups.has(selectedMonthKey))selectedMonthKey=(echoData&&echoData.selectedDate?echoData.selectedDate.slice(0,7):monthOptions[0][0]);
+  // October is intentionally excluded from the month selector.
+  const monthOptions=[...monthGroups.entries()].filter(([key,items])=>items[0].date.getMonth()!==9);
+  if(!monthOptions.length){$("teamSummary").textContent="No selectable monthly schedule data is available.";host.innerHTML='<div class="empty-state">No monthly schedule data found outside October.</div>';return}
+  if(!monthOptions.some(([key])=>key===selectedMonthKey)){
+   const preferred=echoData&&echoData.selectedDate?echoData.selectedDate.slice(0,7):"";
+   selectedMonthKey=monthOptions.some(([key])=>key===preferred)?preferred:monthOptions[0][0];
+  }
   if(monthSelect){monthSelect.innerHTML="";monthOptions.forEach(([key,items])=>{const opt=document.createElement("option");opt.value=key;opt.textContent=new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric"}).format(items[0].date);monthSelect.appendChild(opt)});monthSelect.value=selectedMonthKey;monthSelect.onchange=()=>{selectedMonthKey=monthSelect.value;selectedMonthWeek="all";renderTeam()};}
   const datesForMonth=monthGroups.get(selectedMonthKey)||[];
   const weeks=new Map();
@@ -1505,12 +1514,13 @@ function normalizeAppsScriptSheets(payload){
  // Weekly roster: one normalized row per employee per day.
  // Also carry each date's exact API-generated rotations into the week view.
  const weekly=source["Weekly Schedule"];
+ const employeeTypes=new Map((source["Employee Rules"]||[]).map(rule=>[String(rule.employee||""),String(rule.type||"")]));
  const weeklyAmRows=[],weeklyPmRows=[],weeklyPartyRows=[];
  if(weekly&&Array.isArray(weekly.days)){
   const rows=[];
   weekly.days.forEach(d=>{
    Object.entries(d.assignments||{}).forEach(([employee,shift])=>{
-    rows.push({Employee:employee,Day:d.day||weekday(d.date),"Shift":shift,"Type":(source["Monthly Employee Schedule"]?.employees||[]).find(x=>x.name===employee)?.type||""});
+    rows.push({Employee:employee,Day:d.day||weekday(d.date),"Shift":shift,"Type":employeeTypes.get(employee)||""});
    });
    const dayName=d.day||weekday(d.date);
    [ [d.amRotation,weeklyAmRows], [d.pmRotation,weeklyPmRows] ].forEach(([rotation,target])=>{
@@ -1566,6 +1576,23 @@ function normalizeAppsScriptSheets(payload){
   ]};
  }
  return result;
+}
+async function loadMonthlySchedule(){
+ const url=SCRIPT_URL+"?action=getMonthlyEmployeeSchedule&_="+Date.now();
+ const controller=new AbortController(),timeoutId=setTimeout(()=>controller.abort(),30000);
+ let response;
+ try{
+  const res=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal});
+  if(!res.ok)throw Error("Monthly schedule request failed (HTTP "+res.status+").");
+  response=await res.json();
+ }catch(error){
+  if(error?.name==="AbortError")throw Error("Monthly schedule request timed out.");
+  throw error;
+ }finally{clearTimeout(timeoutId)}
+ if(!response||response.ok===false)throw Error(response?.error||"Invalid monthly schedule response.");
+ const monthlySheets=normalizeAppsScriptSheets(response);
+ if(!monthlySheets["Monthly Employee Schedule"])throw Error("Apps Script did not return the monthly employee schedule.");
+ sheetMap={...sheetMap,...monthlySheets};
 }
 async function fetchData(){
  const requestSequence=++fetchSequence;
