@@ -806,7 +806,6 @@ const REFRESH_MS=30000,CABO_TZ="America/Mazatlan";
 const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const STAFF_NAMES=["Kody","Green","Ana","Bernardo","Diana","Felix","Fernando","Linden","Lucho","Makeni","Marley","Pollo","Pomo","Tlaca","Toni","Wikin"];
 let rootData=null,sheetMap={},employees=[...STAFF_NAMES],selectedEmployee="",allRows=[],echoData=null;
-let monthlyScheduleLoaded=false,monthlySchedulePromise=null;
 let boardSelectionLocked=false;
 let boardMode="LIVE",selectedDateISO="",weekStartISO="",fetchSequence=0;
 function caboDateISO(){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:CABO_TZ,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`}
@@ -1194,13 +1193,6 @@ function renderTeam(){
  const host=$("teamTable");host.innerHTML="";
  if(teamViewMode==="month"){
   host.classList.add("month-view");
-  if(!monthlyScheduleLoaded){
-   host.classList.remove("month-view");
-   $("teamSummary").textContent="Loading monthly schedule…";
-   host.innerHTML='<div class="empty-state">Loading monthly schedule…</div>';
-   if(!monthlySchedulePromise)monthlySchedulePromise=loadMonthlySchedule().then(()=>{monthlyScheduleLoaded=true;monthlySchedulePromise=null;renderTeam();}).catch(error=>{monthlySchedulePromise=null;$("teamSummary").textContent="Monthly schedule could not be loaded.";host.innerHTML='<div class="empty-state">'+esc(error.message||String(error))+'</div>';});
-   return;
-  }
   const monthly=monthlyScheduleData(),allDates=monthly.dates;
   const filterWrap=$("teamMonthWeekFilter"),weekSelect=$("teamWeekSelect"),monthSelect=$("teamMonthSelect");
   if(filterWrap)filterWrap.classList.remove("hidden");
@@ -1576,23 +1568,6 @@ function normalizeAppsScriptSheets(payload){
   ]};
  }
  return result;
-}
-async function loadMonthlySchedule(){
- const url=SCRIPT_URL+"?action=getMonthlyEmployeeSchedule&_="+Date.now();
- const controller=new AbortController(),timeoutId=setTimeout(()=>controller.abort(),30000);
- let response;
- try{
-  const res=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal});
-  if(!res.ok)throw Error("Monthly schedule request failed (HTTP "+res.status+").");
-  response=await res.json();
- }catch(error){
-  if(error?.name==="AbortError")throw Error("Monthly schedule request timed out.");
-  throw error;
- }finally{clearTimeout(timeoutId)}
- if(!response||response.ok===false)throw Error(response?.error||"Invalid monthly schedule response.");
- const monthlySheets=normalizeAppsScriptSheets(response);
- if(!monthlySheets["Monthly Employee Schedule"])throw Error("Apps Script did not return the monthly employee schedule.");
- sheetMap={...sheetMap,...monthlySheets};
 }
 async function fetchData(){
  const requestSequence=++fetchSequence;
