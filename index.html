@@ -804,7 +804,8 @@ header .brand{margin-bottom:8px}
 const SCRIPT_URL="https://script.google.com/macros/s/AKfycbzZ1lyu6ghvQp3PRKzrc8BiyiCbgnIAsjsqfide7pFkODJJzXhPqE3IHtGc_XOsq-DyKw/exec";
 const REFRESH_MS=30000,CABO_TZ="America/Mazatlan";
 const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
-const STAFF_NAMES=["Kody","Green","Ana","Bernardo","Diana","Felix","Fernando","Linden","Lucho","Makeni","Marley","Pollo","Pomo","Tlaca","Toni","Wikin"];
+// Display order: supervisors first, then full-time, then part-time.
+const STAFF_NAMES=["Kody","Green","Ana","Diana","Felix","Fernando","Linden","Marley","Pollo","Tlaca","Toni","Bernardo","Lucho","Makeni","Pomo","Wikin"];
 let rootData=null,sheetMap={},employees=[...STAFF_NAMES],selectedEmployee="",allRows=[],echoData=null;
 let boardSelectionLocked=false;
 let boardMode="LIVE",selectedDateISO="",weekStartISO="",fetchSequence=0;
@@ -970,7 +971,11 @@ function parseEmployees(){
  if(Array.isArray(source)){
   const names=source.map(x=>canonicalStaffName(x?.name||x?.Employee||x?.Name)||String(x?.name||x?.Employee||x?.Name||'').trim()).filter(Boolean);
   const unique=[...new Set(names)];
-  if(unique.length)return unique;
+  if(unique.length){
+   const ordered=STAFF_NAMES.filter(name=>unique.some(x=>normalize(x)===normalize(name)));
+   const extras=unique.filter(name=>!STAFF_NAMES.some(x=>normalize(x)===normalize(name)));
+   return [...ordered,...extras];
+  }
  }
  return [...STAFF_NAMES];
 }function parts(){return Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:CABO_TZ,weekday:"long",hour:"2-digit",minute:"2-digit",hour12:false,month:"short",day:"numeric"}).formatToParts(new Date()).map(p=>[p.type,p.value]))}
