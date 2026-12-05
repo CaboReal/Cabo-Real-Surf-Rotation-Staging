@@ -1211,6 +1211,22 @@ async function loadMonthlySchedule(){
 }
 function teamViewButtons(){document.querySelectorAll("[data-team-view]").forEach(btn=>{btn.classList.toggle("active",btn.dataset.teamView===teamViewMode);btn.setAttribute("aria-pressed",String(btn.dataset.teamView===teamViewMode));btn.onclick=()=>{teamViewMode=btn.dataset.teamView;if(teamViewMode==="month"&&monthlyScheduleFailed)monthlyScheduleFailed=false;renderTeam()}})}
 function monthlyScheduleData(){
+ // Prefer the structured Apps Script response directly. This avoids depending
+ // on the spreadsheet-row adapter when the monthly endpoint returns dates/days.
+ const source=echoData?.["Monthly Employee Schedule"]||sheetMap?.["Monthly Employee Schedule"];
+ if(source&&Array.isArray(source.dates)&&source.days&&typeof source.days==="object"){
+  const dateKeys=source.dates.length?source.dates:Object.keys(source.days);
+  const dates=dateKeys.map(key=>({key:String(key),date:parseScheduleDate(key)})).filter(x=>x.date).sort((a,b)=>a.date-b.date);
+  const people=Array.isArray(source.employees)?source.employees:[];
+  const names=people.length?people:Object.keys(Object.values(source.days)[0]?.assignments||{}).map(name=>({name,type:""}));
+  const rows=names.map(person=>{
+   const name=canonicalStaffName(person?.name||person?.employee||person?.Employee||person);
+   if(!name)return null;
+   return {name,type:String(person?.type||person?.employmentType||"").trim(),values:dates.map(item=>String(source.days[item.key]?.assignments?.[person?.name||person?.employee||person?.Employee||person]??source.days[item.key]?.assignments?.[name]??"").trim().toUpperCase())};
+  }).filter(Boolean);
+  if(dates.length&&rows.length)return {dates,rows};
+ }
+ // Backward-compatible fallback for responses normalized as employee rows.
  const rows=parseSheet("Monthly Employee Schedule");
  if(!rows.length)return {dates:[],rows:[]};
  const dates=[];
