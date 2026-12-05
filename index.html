@@ -1183,6 +1183,9 @@ function renderWeek(){
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 let highlightedTeamEmployee="",teamViewMode="week",selectedMonthWeek="all",selectedMonthKey="";
+// Keep the full monthly payload separate from the lightweight dashboard refresh.
+// fetchData() replaces echoData/sheetMap every minute with weekly-only data.
+let monthlyScheduleSnapshot=null;
 let monthlyScheduleLoaded=false,monthlyScheduleLoading=false,monthlyScheduleFailed=false;
 async function loadMonthlySchedule(){
  if(monthlyScheduleLoaded||monthlyScheduleLoading||monthlyScheduleFailed)return;
@@ -1198,7 +1201,11 @@ async function loadMonthlySchedule(){
   if(!normalized["Monthly Employee Schedule"])throw Error("The monthly schedule response did not contain Monthly Employee Schedule.");
   sheetMap["Monthly Employee Schedule"]=normalized["Monthly Employee Schedule"];
   if(!echoData||typeof echoData!=="object")echoData={};
-  echoData["Monthly Employee Schedule"]=payload["Monthly Employee Schedule"]||payload.data?.["Monthly Employee Schedule"];
+  monthlyScheduleSnapshot=payload["Monthly Employee Schedule"]||payload.data?.["Monthly Employee Schedule"]||null;
+  if(!monthlyScheduleSnapshot)throw Error("The monthly schedule response did not contain Monthly Employee Schedule.");
+  // Keep the first-load cache for compatibility with existing helpers, but
+  // monthlyScheduleData() always reads the independent snapshot below.
+  echoData["Monthly Employee Schedule"]=monthlyScheduleSnapshot;
   monthlyScheduleLoaded=true;
   employees=parseEmployees();
   renderTeam();
@@ -1213,7 +1220,7 @@ function teamViewButtons(){document.querySelectorAll("[data-team-view]").forEach
 function monthlyScheduleData(){
  // Prefer the structured Apps Script response directly. This avoids depending
  // on the spreadsheet-row adapter when the monthly endpoint returns dates/days.
- const source=echoData?.["Monthly Employee Schedule"]||sheetMap?.["Monthly Employee Schedule"];
+ const source=monthlyScheduleSnapshot||echoData?.["Monthly Employee Schedule"]||sheetMap?.["Monthly Employee Schedule"];
  if(source&&Array.isArray(source.dates)&&source.days&&typeof source.days==="object"){
   const dateKeys=source.dates.length?source.dates:Object.keys(source.days);
   const dates=dateKeys.map(key=>({key:String(key),date:parseScheduleDate(key)})).filter(x=>x.date).sort((a,b)=>a.date-b.date);
