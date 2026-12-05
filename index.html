@@ -802,7 +802,7 @@ header .brand{margin-bottom:8px}
 <footer><span>Staff Rotation · Cabo Real Surf Club</span><span id="updatedLabel">Waiting for first data refresh</span></footer>
 <script>
 const SCRIPT_URL="https://script.google.com/macros/s/AKfycbzZ1lyu6ghvQp3PRKzrc8BiyiCbgnIAsjsqfide7pFkODJJzXhPqE3IHtGc_XOsq-DyKw/exec";
-const REFRESH_MS=30000,CABO_TZ="America/Mazatlan";
+const REFRESH_MS=60000,CABO_TZ="America/Mazatlan";
 const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 // Display order: supervisors first, then full-time, then part-time.
 const STAFF_NAMES=["Kody","Green","Ana","Diana","Felix","Fernando","Linden","Marley","Pollo","Tlaca","Toni","Bernardo","Lucho","Makeni","Pomo","Wikin"];
@@ -965,9 +965,13 @@ function scheduledCrewForHour(day,h){
  return names;
 }
 function parseEmployees(){
- // Derive the roster from the same Monthly Employee Schedule payload used by
- // Whole Team, so My Week, crew pills, and daily crew cannot drift apart.
- const source=echoData?.['Monthly Employee Schedule']?.employees;
+ // Prefer the full monthly roster when it has been loaded. Until then, use
+ // Employee Rules from the lightweight dashboard response so new staff are
+ // still recognized without forcing an archive/monthly-schedule download.
+ const monthlySource=echoData?.['Monthly Employee Schedule']?.employees;
+ const rulesSource=echoData?.['Employee Rules'];
+ const source=Array.isArray(monthlySource)?monthlySource:
+  Array.isArray(rulesSource)?rulesSource.map(x=>({name:x?.employee||x?.Employee})):null;
  if(Array.isArray(source)){
   const names=source.map(x=>canonicalStaffName(x?.name||x?.Employee||x?.Name)||String(x?.name||x?.Employee||x?.Name||'').trim()).filter(Boolean);
   const unique=[...new Set(names)];
@@ -1179,7 +1183,33 @@ function renderWeek(){
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 let highlightedTeamEmployee="",teamViewMode="week",selectedMonthWeek="all",selectedMonthKey="";
-function teamViewButtons(){document.querySelectorAll("[data-team-view]").forEach(btn=>{btn.classList.toggle("active",btn.dataset.teamView===teamViewMode);btn.setAttribute("aria-pressed",String(btn.dataset.teamView===teamViewMode));btn.onclick=()=>{teamViewMode=btn.dataset.teamView;renderTeam()}})}
+let monthlyScheduleLoaded=false,monthlyScheduleLoading=false,monthlyScheduleFailed=false;
+async function loadMonthlySchedule(){
+ if(monthlyScheduleLoaded||monthlyScheduleLoading||monthlyScheduleFailed)return;
+ monthlyScheduleLoading=true;
+ const host=$("teamTable");if(host)host.innerHTML='<div class="empty-state">Loading monthly schedule…</div>';
+ try{
+  const url=SCRIPT_URL+"?action=getMonthlyEmployeeSchedule&_="+Date.now();
+  const res=await fetch(url,{method:"GET",cache:"no-store"});
+  if(!res.ok)throw Error("Monthly schedule request failed (HTTP "+res.status+").");
+  const payload=await res.json();
+  if(!payload||payload.ok===false)throw Error(payload?.error||"Monthly schedule data could not be loaded.");
+  const normalized=normalizeAppsScriptSheets(payload);
+  if(!normalized["Monthly Employee Schedule"])throw Error("The monthly schedule response did not contain Monthly Employee Schedule.");
+  sheetMap["Monthly Employee Schedule"]=normalized["Monthly Employee Schedule"];
+  if(!echoData||typeof echoData!=="object")echoData={};
+  echoData["Monthly Employee Schedule"]=payload["Monthly Employee Schedule"]||payload.data?.["Monthly Employee Schedule"];
+  monthlyScheduleLoaded=true;
+  employees=parseEmployees();
+  renderTeam();
+ }catch(e){
+  monthlyScheduleFailed=true;
+  if(host)host.innerHTML='<div class="empty-state">Could not load the monthly schedule: '+esc(e.message||String(e))+'</div>';
+  $("teamSummary").textContent="Monthly schedule unavailable. Return to WEEK and try MONTH again.";
+  console.error("Monthly schedule load failed:",e);
+ }finally{monthlyScheduleLoading=false;}
+}
+function teamViewButtons(){document.querySelectorAll("[data-team-view]").forEach(btn=>{btn.classList.toggle("active",btn.dataset.teamView===teamViewMode);btn.setAttribute("aria-pressed",String(btn.dataset.teamView===teamViewMode));btn.onclick=()=>{teamViewMode=btn.dataset.teamView;if(teamViewMode==="month"&&monthlyScheduleFailed)monthlyScheduleFailed=false;renderTeam()}})}
 function monthlyScheduleData(){
  const rows=parseSheet("Monthly Employee Schedule");
  if(!rows.length)return {dates:[],rows:[]};
@@ -1198,6 +1228,17 @@ function renderTeam(){
  const host=$("teamTable");host.innerHTML="";
  if(teamViewMode==="month"){
   host.classList.add("month-view");
+  if(!monthlyScheduleLoaded){
+   if(monthlyScheduleFailed){
+    $("teamSummary").textContent="Monthly schedule unavailable. Switch to WEEK, then select MONTH to retry.";
+    host.innerHTML='<div class="empty-state">Monthly schedule could not be loaded. Switch to WEEK, then select MONTH to retry.</div>';
+   }else{
+    $("teamSummary").textContent="The monthly schedule loads when this view is first opened.";
+    if(!monthlyScheduleLoading)loadMonthlySchedule();
+    host.innerHTML='<div class="empty-state">Loading monthly schedule…</div>';
+   }
+   return;
+  }
   const monthly=monthlyScheduleData(),allDates=monthly.dates;
   const filterWrap=$("teamMonthWeekFilter"),weekSelect=$("teamWeekSelect"),monthSelect=$("teamMonthSelect");
   if(filterWrap)filterWrap.classList.remove("hidden");
@@ -1291,7 +1332,7 @@ function makeAssignmentCard(index,title,subtitle,name,small=false,color=null){
  const visual=card.querySelector(".assignment-visual");
  if(photoNames.has(cleanName)){
   const img=document.createElement("img");
-  img.className="staff-photo";img.alt=cleanName;img.loading="lazy";
+  img.className="staff-photo";img.alt=cleanName;img.loading="lazy";img.decoding="async";
   img.src=`https://raw.githubusercontent.com/CaboReal/Cabo-Real-Surf-Rotation-Staging/main/photos/${encodeURIComponent(cleanName)}.jpg`;
   img.onerror=()=>{img.remove()};visual.replaceChildren(img);
  }
