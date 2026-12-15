@@ -383,6 +383,11 @@ header .brand{margin-bottom:8px}
 .rotation-source-name{white-space:normal;line-height:1.35;margin:2px 0}
 .rotation-source-name small{display:inline-block;font-size:.72em;font-weight:800;color:#17607b;margin-right:3px}
 
+/* Full daily rotation pop-out button */
+.rotation-popout-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #3b9bb5;border-radius:9px;background:#17618a;color:#fff;padding:7px 11px;font-family:inherit;font-size:.76rem;font-weight:800;line-height:1.1;letter-spacing:.02em;cursor:pointer;white-space:nowrap}
+.rotation-popout-btn:hover{background:#20779f}
+@media(max-width:460px){.rotation-popout-btn{font-size:.62rem;padding:6px 8px}}
+
 /* Tight hourly rotation schedule: compact, readable 10-position layout */
 .full-schedule-panel .schedule-table{width:100%;max-width:100%;overflow-x:auto;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .full-schedule-panel .schedule-table table{width:874px;min-width:874px;max-width:none;table-layout:fixed;border-spacing:0;font-size:.68rem}
@@ -758,7 +763,7 @@ header .brand{margin-bottom:8px}
     <div id="breakRoomVisible" class="staff-tags"></div>
   </section>
   <section class="dash-panel schedule-panel full-schedule-panel">
-    <div class="panel-heading"><h2>HOURLY ROTATION SCHEDULE</h2><span class="map-note">Select a row to view it</span></div>
+    <div class="panel-heading"><h2>HOURLY ROTATION SCHEDULE</h2><button type="button" class="rotation-popout-btn" onclick="openFullRotationWindow()" aria-label="Open full daily rotation">↗ FULL SCHEDULE</button></div>
     <div id="hourlySchedule" class="schedule-table"></div>
   </section>
   <div class="section-title hidden">Position assignments · selected hour</div>
@@ -1407,6 +1412,66 @@ function renderSchedule(){
  });
  table.appendChild(body);host.appendChild(table);
 }
+
+// Open a separate landscape view of the currently selected day's exact rotation.
+// The high-resolution PNG is generated only after a user clicks the button.
+function openFullRotationWindow(){
+ const popup=window.open("","_blank");
+ if(!popup){alert("Please allow pop-ups for this site to open the full schedule.");return;}
+ const host=$("hourlySchedule"),table=host?.querySelector("table");
+ if(!table){popup.close();alert("The hourly rotation schedule is not available yet.");return;}
+ const date=selectedDateISO||caboDateISO();
+ const dateLabel=new Intl.DateTimeFormat("en-US",{timeZone:CABO_TZ,weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(date+"T12:00:00"));
+ popup.document.open();
+ popup.document.write(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cabo Real Surf Club · Daily Rotation</title><style>
+ *{box-sizing:border-box}body{margin:0;padding:16px;background:#e9eef1;color:#132b39;font-family:Arial,Helvetica,sans-serif}.toolbar{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:0 auto 14px}.toolbar button{border:0;border-radius:8px;padding:11px 18px;background:#17618a;color:#fff;font-size:14px;font-weight:800;cursor:pointer}.toolbar button.print{background:#16784c}.hint{text-align:center;color:#425866;font-size:13px;margin:0 auto 12px}.image-wrap{max-width:100%;overflow:auto;background:#fff;padding:8px;border-radius:10px;box-shadow:0 2px 12px #0002}img{display:block;width:100%;height:auto} @media print{body{padding:0;background:#fff}.toolbar,.hint{display:none}.image-wrap{padding:0;box-shadow:none}img{width:100%;max-height:96vh;object-fit:contain}@page{size:landscape;margin:6mm}}
+ </style></head><body><div class="toolbar"><button id="saveImage">SAVE IMAGE</button><button class="print" onclick="window.print()">PRINT / SAVE PDF</button></div><p class="hint">On iPhone: press and hold the image, then choose <b>Save to Photos</b>. The image is high resolution and landscape.</p><div class="image-wrap"><img id="rotationImage" alt="Daily surf operations rotation schedule"></div></body></html>`);
+ popup.document.close();
+ try{
+  const sourceRows=[...table.querySelectorAll("tr")];
+  const headers=[...sourceRows[0].children].map(c=>c.innerText.trim());
+  const parsed=sourceRows.slice(1).map(tr=>[...tr.children].map(td=>({text:td.innerText.trim(),span:Number(td.colSpan||1)})));
+  const colWidths=[130,260,...Array(Math.max(0,headers.length-2)).fill(281)];
+  const width=colWidths.reduce((a,b)=>a+b,0),margin=90,titleH=155,headerH=150,rowH=125;
+  const height=margin*2+titleH+headerH+parsed.length*rowH;
+  const scale=1,canvas=document.createElement("canvas");canvas.width=width*scale;canvas.height=height*scale;
+  const ctx=canvas.getContext("2d");ctx.scale(scale,scale);
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,width,height);
+  ctx.fillStyle="#0d3448";ctx.textAlign="center";ctx.font="900 58px Arial";ctx.fillText("CABO REAL SURF CLUB",width/2,margin+55);
+  ctx.font="800 36px Arial";ctx.fillText("DAILY SURF OPERATIONS ROTATION",width/2,margin+105);
+  ctx.font="700 25px Arial";ctx.fillStyle="#527080";ctx.fillText(dateLabel.toUpperCase(),width/2,margin+142);
+  let y=margin+titleH,x=0;
+  ctx.fillStyle="#103d53";ctx.fillRect(0,y,width,headerH);
+  headers.forEach((h,i)=>{const w=colWidths[i]||200;ctx.fillStyle="#ffffff";ctx.font="800 23px Arial";wrapCanvasText(ctx,h,x+w/2,y+50,w-18,29,3,"center");x+=w;});
+  y+=headerH;
+  parsed.forEach((cells,rowIndex)=>{
+   const isDuty=cells.length===3&&cells[2]?.span>=10;
+   ctx.fillStyle=rowIndex%2===0?"#e5eff4":"#f4f7f9";ctx.fillRect(0,y,width,rowH);
+   ctx.strokeStyle="#bfd0d9";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,y+rowH);ctx.lineTo(width,y+rowH);ctx.stroke();
+   if(isDuty){
+    let xx=0;
+    for(let i=0;i<2;i++){const w=colWidths[i];ctx.fillStyle=i===0?"#14506a":"#087f8c";ctx.font="800 28px Arial";wrapCanvasText(ctx,cells[i]?.text||"",xx+w/2,y+rowH/2,w-16,34,2,"center");xx+=w;}
+    ctx.fillStyle="#142f40";ctx.font="800 32px Arial";wrapCanvasText(ctx,cells[2]?.text||"",xx+(width-xx)/2,y+rowH/2,width-xx-30,38,2,"center");
+   }else{
+    let xx=0,ci=0;
+    cells.forEach(cell=>{const span=Math.max(1,cell.span||1),w=colWidths.slice(ci,ci+span).reduce((a,b)=>a+b,0);ctx.fillStyle=ci===0?"#14506a":ci===1?"#087f8c":"#142f40";ctx.font=ci===0||ci===1?"800 27px Arial":"600 26px Arial";wrapCanvasText(ctx,cell.text||"",xx+w/2,y+rowH/2,w-18,32,3,"center");xx+=w;ci+=span;});
+   }
+   y+=rowH;
+  });
+  const imageUrl=canvas.toDataURL("image/png");
+  const img=popup.document.getElementById("rotationImage");img.src=imageUrl;
+  popup.document.getElementById("saveImage").addEventListener("click",()=>{const a=popup.document.createElement("a");a.href=imageUrl;a.download=`CRSC-Daily-Rotation-${date}.png`;popup.document.body.appendChild(a);a.click();a.remove();});
+ }catch(err){popup.close();console.error("Could not create the daily rotation image",err);alert("The full schedule image could not be created. Please try again.");}
+}
+function wrapCanvasText(ctx,text,cx,cy,maxWidth,lineHeight,maxLines=2,align="center"){
+ const words=String(text||"").split(/\s+/).filter(Boolean);if(!words.length)return;
+ const lines=[];let line="";
+ for(const word of words){const test=line?line+" "+word:word;if(ctx.measureText(test).width>maxWidth&&line){lines.push(line);line=word;}else line=test;}
+ if(line)lines.push(line);
+ const visible=lines.slice(0,maxLines);if(lines.length>maxLines&&visible.length)visible[visible.length-1]=visible[visible.length-1].replace(/[.,;:]?$/,"…");
+ ctx.textAlign=align;const start=cy-((visible.length-1)*lineHeight)/2+lineHeight*.34;visible.forEach((t,i)=>ctx.fillText(t,cx,start+i*lineHeight,maxWidth));
+}
+
 function coverageRowsFor(day,time){
  const start=hourStart(time);
  const matching=(allRows||[]).filter(r=>normalize(r.day)===normalize(day)&&hourStart(r.time)===start);
